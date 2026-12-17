@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CV vs job description matcher</title>
+<style>
+:root{--bg:#fafaf8;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff;--line:#e4e3dd;--ok:#0072B2;--miss:#D55E00}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe6;--muted:#9a9990;--card:#1e1e1c;--line:#33332f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:.2rem 0}.lead{color:var(--muted);margin:.2rem 0 1rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+textarea{width:100%;height:230px;font:inherit;font-size:.85rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;resize:vertical}
+label{font-size:.8rem;color:var(--muted)}
+button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;margin-right:8px}
+.score{font-size:2.2rem;font-weight:600}
+.chips span{display:inline-block;margin:3px 4px 3px 0;padding:2px 9px;border-radius:12px;border:1px solid var(--line);font-size:.85rem}
+.chips.ok span{border-color:var(--ok);color:var(--ok)}.chips.miss span{border-color:var(--miss);color:var(--miss)}
+.note{color:var(--muted);font-size:.8rem}
+</style>
+</head>
+<body>
+<main>
+<h1>CV vs job description matcher</h1>
+<p class="lead">Paste your CV text and a job advert. The page scores how much of the advert's wording your CV covers and lists the keywords you could add, if they are true for you. Everything runs in your browser; nothing is uploaded or stored.</p>
+<div class="grid">
+  <div><label for="cv">Your CV text</label><textarea id="cv" placeholder="Paste your CV here"></textarea></div>
+  <div><label for="jd">Job description</label><textarea id="jd" placeholder="Paste the job advert here"></textarea></div>
+</div>
+<p><button id="go">Compare</button><button id="demo">Load fictional example</button></p>
+<div class="card" id="out" hidden>
+  <div class="score" id="score"></div>
+  <div class="note" id="explain"></div>
+  <h3>Advert keywords found in your CV</h3><div class="chips ok" id="hit"></div>
+  <h3>Advert keywords not found in your CV</h3><div class="chips miss" id="miss"></div>
+  <p class="note">Only add a missing keyword if you really have that skill or experience. Matching words is not the same as being a good fit.</p>
+</div>
+<p class="note">Method: words are lower-cased, stop words removed, simple plural endings trimmed. Each advert word is weighted by how often it appears in the advert, with a boost for two-word phrases such as "sap wm". The score is the share of that weight your CV covers. It is a rough keyword check, not what any real applicant tracking system does.</p>
+</main>
+<script>
+const STOP=new Set("a an and are as at be been by for from has have in is it its of on or our that the their this to we will with you your who not can may must should other more such than also all any about into over per both each etc job role work working team experience years year ability skills skill strong good knowledge understanding required preferred responsibilities requirements candidate position company".split(" "));
+function stem(w){if(w.length>4&&w.endsWith("ies"))return w.slice(0,-3)+"y";return w.length>4&&w.endsWith("s")&&!/(ss|is|us)$/.test(w)?w.slice(0,-1):w}
+function tokens(t){return (t.toLowerCase().match(/[a-z][a-z0-9+#.\/-]*/g)||[]).map(w=>w.replace(/[.\/-]+$/,"")).filter(w=>w.length>1).map(stem)}
+function terms(t){const m=new Map();
+  const add=(k,w)=>m.set(k,(m.get(k)||0)+w);
+  t.split(/[.;:,\n()|•]+\s*/).forEach(seg=>{const tk=tokens(seg);
+    tk.forEach(w=>{if(!STOP.has(w))add(w,1)});
+    for(let i=0;i+1<tk.length;i++){if(!STOP.has(tk[i])&&!STOP.has(tk[i+1]))add(tk[i]+" "+tk[i+1],1.5)}});
+  return m}
+function compare(cv,jd){
+  const J=terms(jd),C=terms(cv),hit=[],miss=[];let tot=0,got=0;
+  for(const [k,w] of J){const phrase=k.includes(" ");if(!phrase&&w<1)continue;
+    // a phrase only counts when it repeats or has a technical look; keep single words and repeated phrases
+    if(phrase&&w<3&&!/\b(sap|erp|sql|python|power|data|project|business|machine|deep)\b/.test(k))continue;
+    tot+=w;if(C.has(k)){got+=w;hit.push([k,w])}else miss.push([k,w])}
+  const by=(a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]);hit.sort(by);miss.sort(by);
+  return{score:tot?100*got/tot:0,hit,miss,total:tot}}
+if(typeof module!=="undefined")module.exports={compare,terms,tokens};
+if(typeof document!=="undefined"){
+const $=id=>document.getElementById(id);
+const chips=(el,a)=>{el.innerHTML="";a.slice(0,40).forEach(([k])=>{const s=document.createElement("span");s.textContent=k;el.appendChild(s)});if(!a.length)el.textContent="None"};
+$("go").onclick=()=>{const cv=$("cv").value.trim(),jd=$("jd").value.trim();if(!cv||!jd){alert("Paste both texts first.");return}
+  const r=compare(cv,jd);$("out").hidden=false;$("score").textContent=r.score.toFixed(0)+"% keyword coverage";
+  $("explain").textContent=r.hit.length+" of "+(r.hit.length+r.miss.length)+" weighted advert keywords appear in your CV.";chips($("hit"),r.hit);chips($("miss"),r.miss)};
+$("demo").onclick=()=>{$("cv").value="Fictional candidate. Final-year information systems student. Built a Python data pipeline with pandas and scikit-learn, wrote SQL queries, used Power BI for dashboards, and supported an ERP inventory process during an internship. Documented requirements and tracked tasks for a project team.";
+  $("jd").value="Junior Business Analyst. You will gather business requirements, document processes, write SQL queries, build Power BI dashboards and support the SAP ERP rollout. Experience with project management, stakeholder communication, data analysis and Python is an advantage. Knowledge of SAP MM or SAP WM is preferred.";$("go").click()};
+}
+</script>
+</body>
+</html>
